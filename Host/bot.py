@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 import discord
+from discord import app_commands
 from dotenv import load_dotenv
 
 
@@ -21,19 +22,31 @@ GAME_URL_BASE = os.getenv("GAME_URL_BASE", "http://discordbotpi.local:3000")
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "45"))
 LOCAL_TIMEZONE = ZoneInfo("America/New_York")
 
-# Only games involving at least one of these teams will be announced.
-TARGET_TEAMS = (
-    "bu",
-    "boston u",
-    "boston-u",
-    "boston university",
-    "umassl",
-    "umass lowell",
-    "umass-lowell",
+# Comma-separated values can be overridden in .env.
+# These defaults match the current behavior.
+TRACKED_TEAMS = tuple(
+    team.strip().lower()
+    for team in os.getenv(
+        "TRACKED_TEAMS",
+        "bu,boston u,boston-u,boston university,"
+        "umassl,umass lowell,umass-lowell",
+    ).split(",")
+    if team.strip()
+)
+
+MORNING_CONFERENCES = tuple(
+    conference.strip().lower()
+    for conference in os.getenv(
+        "MORNING_CONFERENCES",
+        "hockey-east,hockey east",
+    ).split(",")
+    if conference.strip()
 )
 
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
+command_tree = app_commands.CommandTree(client)
+commands_synced = False
 
 # The bot remembers the last state while it is running. If you want these
 # values to survive a reboot, they can later be stored in SQLite or JSON.
@@ -208,7 +221,7 @@ def is_tracked_game(game):
         )
     return any(
         target in team_name
-        for target in TARGET_TEAMS
+        for target in TRACKED_TEAMS
         for team_name in team_names
     )
 
@@ -221,8 +234,11 @@ def is_hockey_east_game(game):
                 conference.get("conferenceName", ""),
                 conference.get("conferenceSeo", ""),
             )
-            if any("hockey-east" in value.lower() or "hockey east" in value.lower()
-                   for value in values):
+            if any(
+                conference in value.lower()
+                for conference in MORNING_CONFERENCES
+                for value in values
+            ):
                 return True
     return False
 
@@ -409,10 +425,125 @@ async def daily_monitor_loop():
             print(f"Daily monitoring error: {error}")
 
 
+def format_scoreboard_games(games):
+    lines = []
+    for game in games:
+        status = game["state"].upper() or "SCHEDULED"
+        lines.append(
+            f"🏒 **{score_text(game)}** — {status}\n"
+            f"📅 {game['start_date']} at {game['start_time']}\n"
+            f"📍 {game['location']}"
+        )
+    return "\n\n".join(lines)
+
+
+@command_tree.command(
+    name="gamestoday",
+    description="Show today's games involving tracked teams",
+)
+async def games_today(interaction: discord.Interaction):
+    """Respond with today's games involving one of the tracked teams."""
+    await interaction.response.defer()
+
+    try:
+        games = await get_games()
+        tracked_games = [
+            game for game in games if is_tracked_game(game)
+        ]
+
+        if not tracked_games:
+            await interaction.followup.send(
+                "There are no tracked-team games today."
+            )
+            return
+
+        game_lines = []
+        for game in tracked_games:
+            status = game["state"].upper() or "SCHEDULED"
+            game_lines.append(
+                f"🏒 **{score_text(game)}** — {status}\n"
+                f"📅 {game['start_date']} at {game['start_time']}\n"
+                f"📍 {game['location']}"
+            )
+
+        await interaction.followup.send(
+            "**Tracked-team games today:**\n\n" + "\n\n".join(game_lines)
+        )
+    except Exception as error:
+        print(f"/gamestoday error: {error}")
+        await interaction.followup.send(
+            "I could not retrieve today's games right now."
+        )
+
+
+@command_tree.command(
+    name="scoreboard",
+    description="Show today's games involving Hockey East teams",
+)
+async def scoreboard(interaction: discord.Interaction):
+    """Show today's scoreboard for games involving Hockey East teams."""
+    await interaction.response.defer()
+
+    try:
+        games = await get_games()
+        hockey_east_games = [
+            game for game in games if is_hockey_east_game(game)
+        ]
+
+        if not hockey_east_games:
+            await interaction.followup.send(
+                "There are no scheduled Hockey East games today."
+            )
+            return
+
+        await interaction.followup.send(
+            "**Hockey East scoreboard:**\n\n"
+            + format_scoreboard_games(hockey_east_games)
+        )
+    except Exception as error:
+        print(f"/scoreboard error: {error}")
+        await interaction.followup.send(
+            "I could not retrieve the Hockey East scoreboard right now."
+        )
+
+
+@command_tree.command(
+    name="scoreboardall",
+    description="Show all of today's college hockey games",
+)
+async def scoreboard_all(interaction: discord.Interaction):
+    """Show today's scoreboard for all games."""
+    await interaction.response.defer()
+
+    try:
+        games = await get_games()
+
+        if not games:
+            await interaction.followup.send(
+                "There are no scheduled college hockey games today."
+            )
+            return
+
+        await interaction.followup.send(
+            "**Today's college hockey scoreboard:**\n\n"
+            + format_scoreboard_games(games)
+        )
+    except Exception as error:
+        print(f"/scoreboardall error: {error}")
+        await interaction.followup.send(
+            "I could not retrieve today's full scoreboard right now."
+        )
+
+
 @client.event
 async def on_ready():
+    global commands_synced
     print(f"Logged in as {client.user}")
     print(f"Polling {SCOREBOARD_URL} every {POLL_SECONDS} seconds")
+    if not commands_synced:
+        await command_tree.sync()
+        commands_synced = True
+        print("Slash commands synchronized")
 
 
 async def main():
