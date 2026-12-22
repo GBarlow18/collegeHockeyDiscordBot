@@ -57,7 +57,9 @@ announced_starts = set()
 async def get_games(scoreboard_url=None):
     """Retrieve and normalize games from the local scoreboard API."""
     timeout = aiohttp.ClientTimeout(total=15)
-    scoreboard_url = scoreboard_url or SCOREBOARD_URL
+    if scoreboard_url is None:
+        today = datetime.now(LOCAL_TIMEZONE).date()
+        scoreboard_url = dated_scoreboard_url(today)
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
         async with session.get(scoreboard_url) as response:
