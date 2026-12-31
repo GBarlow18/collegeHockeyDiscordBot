@@ -181,6 +181,20 @@ def score_text(game):
     )
 
 
+def status_text(game):
+    state = (game.get("state") or "").lower()
+
+    if state in {"live", "in", "mid"} or game.get("clock", "0:00") != "0:00":
+        period = game.get("period") or "Live"
+        clock = game.get("clock") or "0:00"
+        return f"{period} — {clock} remaining"
+
+    if is_game_final(game):
+        return final_result_text(game)
+
+    return "Scheduled"
+
+
 def final_result_text(game):
     """Return the final designation, including overtime or shootout."""
     period = (game.get("period") or "").strip()
@@ -392,8 +406,7 @@ async def daily_monitor_loop():
                 for game in tracked_games:
                     await channel.send(
                         f"🏒 **Game reminder:** {game['title']}\n"
-                        f"📅 {game['start_date']} at {game['start_time']}\n"
-                        f"📍 {game['location']}"
+                        f"📅 {game['start_date']} at {game['start_time']}"
                     )
 
             # Do not poll continuously after the morning check. Wait until
@@ -430,11 +443,9 @@ async def daily_monitor_loop():
 def format_scoreboard_games(games):
     lines = []
     for game in games:
-        status = game["state"].upper() or "SCHEDULED"
         lines.append(
-            f"🏒 **{score_text(game)}** — {status}\n"
-            f"📅 {game['start_date']} at {game['start_time']}\n"
-            f"📍 {game['location']}"
+            f"🏒 **{score_text(game)}** — **{status_text(game)}**\n"
+            f"📅 {game['start_date']} at {game['start_time']}"
         )
     return "\n\n".join(lines)
 
@@ -461,11 +472,9 @@ async def games_today(interaction: discord.Interaction):
 
         game_lines = []
         for game in tracked_games:
-            status = game["state"].upper() or "SCHEDULED"
             game_lines.append(
-                f"🏒 **{score_text(game)}** — {status}\n"
-                f"📅 {game['start_date']} at {game['start_time']}\n"
-                f"📍 {game['location']}"
+                f"🏒 **{score_text(game)}** — **{status_text(game)}**\n"
+                f"📅 {game['start_date']} at {game['start_time']}"
             )
 
         await interaction.followup.send(
