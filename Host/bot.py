@@ -14,11 +14,8 @@ load_dotenv()
 DISCORD_TOKEN = os.environ["DISCORD_TOKEN"]
 DISCORD_CHANNEL_ID = int(os.environ["DISCORD_CHANNEL_ID"])
 
-SCOREBOARD_URL = os.getenv(
-    "SCOREBOARD_URL",
-    "http://discordbotpi.local:3000/scoreboard/icehockey-men/d1",
-)
-GAME_URL_BASE = os.getenv("GAME_URL_BASE", "http://discordbotpi.local:3000")
+SCOREBOARD_URL = os.environ["SCOREBOARD_URL"]
+GAME_URL_BASE = os.environ["GAME_URL_BASE"]
 POLL_SECONDS = int(os.getenv("POLL_SECONDS", "45"))
 LOCAL_TIMEZONE = ZoneInfo("America/New_York")
 
@@ -266,7 +263,7 @@ def is_game_final(game):
 
 def game_link(game):
     if game["url"]:
-        return f"http://discordbotpi.local:3000{game['url']}"
+        return f"{GAME_URL_BASE}{game['url']}"
     return ""
 
 

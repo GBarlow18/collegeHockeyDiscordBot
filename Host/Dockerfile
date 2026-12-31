@@ -7,4 +7,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY bot.py .
 
-CMD ["python", "bot.py"]
+ENV PYTHONUNBUFFERED=1
+
+CMD ["python", "-u", "bot.py"]
+
